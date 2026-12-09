@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import fc from "fast-check";
 import {
   APIError,
   AuthenticationError,
@@ -9,6 +10,7 @@ import {
   TimeoutError,
 } from "../src/index.js";
 import { buildAPIError } from "../src/errors.js";
+import { parseRetryAfter } from "../src/http.js";
 
 const meta = (code: number, extra: Record<string, unknown> = {}) => ({
   error: {
@@ -94,5 +96,34 @@ describe("transport errors", () => {
     expect(c.name).toBe("ConnectionError");
     expect(t.name).toBe("TimeoutError");
     expect(new HelloError("x").name).toBe("HelloError");
+  });
+});
+
+describe("property tests", () => {
+  it("buildAPIError never throws and keeps the status for any body", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 599 }), fc.jsonValue(), (status, body) => {
+        const err = buildAPIError(status, body, undefined);
+        expect(err.status).toBe(status);
+        expect(typeof err.message).toBe("string");
+      }),
+    );
+  });
+
+  it("buildAPIError accepts non-JSON string bodies", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 599 }), fc.string(), (status, body) => {
+        expect(buildAPIError(status, body, undefined).status).toBe(status);
+      }),
+    );
+  });
+
+  it("parseRetryAfter is never negative or NaN", () => {
+    fc.assert(
+      fc.property(fc.oneof(fc.constant(null), fc.string()), (value) => {
+        const secs = parseRetryAfter(value);
+        expect(secs === undefined || (secs >= 0 && !Number.isNaN(secs))).toBe(true);
+      }),
+    );
   });
 });
